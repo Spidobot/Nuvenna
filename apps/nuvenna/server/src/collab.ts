@@ -39,8 +39,22 @@ const cookie = (header: string | null, name: string) =>
 export const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_CONNECTIONS_PER_USER = 50;
 
-export function sessionCookie(headers: Headers, origin: string) {
-  return headers.get("origin") === origin
+export function sessionCookie(headers: Headers, publicOrigin: string) {
+  const from = headers.get("origin");
+  // The public address, or the host the socket was opened on (directly or
+  // through a proxy): a page of a foreign site matches neither, and it cannot
+  // set these headers on a WebSocket.
+  const host =
+    headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+    headers.get("host");
+  const own = (() => {
+    try {
+      return from !== null && new URL(from).host === host;
+    } catch {
+      return false;
+    }
+  })();
+  return from === publicOrigin || own
     ? cookie(headers.get("cookie"), "tvn_session")
     : undefined;
 }
@@ -52,7 +66,6 @@ export async function installCollab(
   access: PagesAccess,
 ): Promise<Hocuspocus<Context>> {
   const core = db as unknown as Kysely<CoreDb>;
-  const origin = new URL(app.baseUrl).origin;
   const pageOf = (id: string) =>
     db
       .selectFrom("pages_page")
@@ -86,7 +99,10 @@ export async function installCollab(
       documentName,
       connectionConfig,
     }) {
-      const session = sessionCookie(requestHeaders, origin);
+      const session = sessionCookie(
+        requestHeaders,
+        new URL(app.baseUrl).origin,
+      );
       const user =
         (token ? await resolveApiToken(core, token) : null) ??
         (session

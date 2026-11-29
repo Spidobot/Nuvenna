@@ -176,10 +176,11 @@ describeEachDb<PagesDb>("collaborative editing", (t) => {
 });
 
 describe("the session cookie of a socket", () => {
-  const headers = (origin?: string) =>
+  const headers = (origin?: string, more: Record<string, string> = {}) =>
     new Headers({
       cookie: "a=1; tvn_session=abc",
       ...(origin && { origin }),
+      ...more,
     });
   it("counts only on sockets opened by our own pages", () => {
     expect(
@@ -189,5 +190,28 @@ describe("the session cookie of a socket", () => {
       sessionCookie(headers("https://evil.example"), "https://w.example"),
     ).toBeUndefined();
     expect(sessionCookie(headers(), "https://w.example")).toBeUndefined();
+  });
+
+  it("also on the address the socket was opened on, directly or through a proxy", () => {
+    const lan = { host: "192.168.1.10:8082" };
+    expect(
+      sessionCookie(
+        headers("http://192.168.1.10:8082", lan),
+        "https://w.example",
+      ),
+    ).toBe("abc");
+    const proxied = {
+      host: "nuvenna:3000",
+      "x-forwarded-host": "work.example.org",
+    };
+    expect(
+      sessionCookie(
+        headers("https://work.example.org", proxied),
+        "http://localhost:3000",
+      ),
+    ).toBe("abc");
+    expect(
+      sessionCookie(headers("https://evil.example", lan), "https://w.example"),
+    ).toBeUndefined();
   });
 });
